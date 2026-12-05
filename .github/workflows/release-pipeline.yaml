@@ -88,6 +88,13 @@ on:
         required: false
         type: string
         default: ""
+      template-set:
+        description: |
+          image 抽出の helm template に渡す --set 引数 (改行区切り)。
+          required な secret などデフォルト値だけでは render できない chart で使う。
+        required: false
+        type: string
+        default: ""
     outputs:
       release-created:
         description: release-please が GitHub Release を作ったか。
@@ -206,6 +213,7 @@ jobs:
       oci-repository: ${{ inputs.oci-repository }}
       api-versions: ${{ inputs.api-versions }}
       extra-images: ${{ inputs.extra-images }}
+      template-set: ${{ inputs.template-set }}
 
   report-chart:
     name: Report chart result

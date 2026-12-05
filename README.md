@@ -97,6 +97,8 @@ Git 側も `helm package` を通してから展開し、OCI から pull して�
 deploy する image は、values.yaml のキー名検索では漏れるため、
 **デフォルト値で `helm template` した PodSpec の `containers` と `initContainers` から
 抽出**する。条件付きで render されない image は `extra-images` input で補う。
+`required` な secret などでデフォルト値だけでは render できない chart は、
+`template-set` input に `--set` 引数を改行区切りで渡す。
 
 image が無かった場合は **deferred success** で終える。GitHub Actions の step 終了コードは
 `0 = success` / それ以外 = failure で neutral 用の終了コードが存在しないため、
@@ -116,6 +118,9 @@ publish-chart:
   uses: Soli0222/shared-workflows/.github/workflows/publish-chart.yaml@v1.0.1
   with:
     api-versions: monitoring.coreos.com/v1
+    template-set: |
+      config.clientId=dummy
+      config.clientSecret=dummy
 ```
 
 ### `chart-guard.yaml`
@@ -197,7 +202,7 @@ jobs:
 - `version-check-command` … publish 前の版数検証 (例: sui/hokan の `make version-check`)。
 - `advance-latest` … 安定版リリースで `ghcr.io/<repo>:latest` を進める。
 - `platforms` / `image-name` / `context` / `dockerfile` … `publish-image` に転送。
-- `chart-name` / `chart-dir` / `oci-repository` / `api-versions` / `extra-images` … `publish-chart` に転送。
+- `chart-name` / `chart-dir` / `oci-repository` / `api-versions` / `extra-images` / `template-set` … `publish-chart` に転送。
 - `release-tools-prefix` + `node-version` … release-please 前に `npm ci` する
   リポジトリ (psr-node 系) 用。
 

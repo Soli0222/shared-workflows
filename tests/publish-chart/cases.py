@@ -58,7 +58,7 @@ def script():
 
 
 class ReconcileTest(unittest.TestCase):
-    def reconcile(self, branch='main', **env_overrides):
+    def reconcile(self, branch='main', required_value=False, **env_overrides):
         """Publish sample-0.1.0 (appVersion 1.0.0) as a fixture, change appVersion to 1.0.1 in Git and reconcile."""
         root = self.root
 
@@ -77,7 +77,11 @@ class ReconcileTest(unittest.TestCase):
         chart = work / 'charts/sample'
         (chart / 'templates').mkdir(parents=True)
         (chart / 'Chart.yaml').write_text('apiVersion: v2\nname: sample\nversion: 0.1.0\nappVersion: "1.0.0"\n')
-        (chart / 'templates/pod.yaml').write_text('apiVersion: v1\nkind: Pod\nmetadata:\n  name: sample\nspec:\n  containers:\n    - name: sample\n      image: "example/sample:{{ .Chart.AppVersion }}"\n')
+        pod = 'apiVersion: v1\nkind: Pod\nmetadata:\n  name: sample\n'
+        if required_value:
+            pod += '  labels:\n    required: {{ required "config.required is required" .Values.config.required | quote }}\n'
+        pod += 'spec:\n  containers:\n    - name: sample\n      image: "example/sample:{{ .Chart.AppVersion }}"\n'
+        (chart / 'templates/pod.yaml').write_text(pod)
         run('helm', 'package', str(chart), '--destination', str(root))
         (chart / 'Chart.yaml').write_text((chart / 'Chart.yaml').read_text().replace('1.0.0', '1.0.1'))
         run('git', 'add', '.', cwd=work)
@@ -95,7 +99,7 @@ class ReconcileTest(unittest.TestCase):
         fixture_script = script().replace('/tmp/chart-compare', str(root / 'compare')).replace('/tmp/dist', str(root / 'dist'))
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
                    DEFAULT_BRANCH=branch, CHART_NAME_IN='', CHART_DIR_IN='', OCI_REPO_IN='',
-                   API_VERSIONS='', EXTRA_IMAGES='', REPOSITORY='owner/sample', OWNER='owner',
+                   API_VERSIONS='', EXTRA_IMAGES='', TEMPLATE_SET='', REPOSITORY='owner/sample', OWNER='owner',
                    ACTOR='test', GITHUB_TOKEN='test', GITHUB_OUTPUT=str(root / 'outputs'),
                    REAL_HELM=shutil.which('helm'), FIXTURE_CHART=str(root / 'sample-0.1.0.tgz'),
                    HELM_PUSH_LOG=str(root / 'pushed.log'))
@@ -172,6 +176,12 @@ class ReconcileTest(unittest.TestCase):
         self.assertNotIn('result=published', outputs)
         self.assertEqual(pushed, '')
         self.assertIn('version: 0.1.0', remote_chart)
+
+    def test_template_set_is_used_for_image_extraction(self):
+        proc, outputs, pushed, _ = self.reconcile(required_value=True, TEMPLATE_SET='config.required=dummy')
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn('result=published', outputs, proc.stdout)
+        self.assertIn('sample-0.1.1.tgz', pushed)
 
 
 if __name__ == '__main__':

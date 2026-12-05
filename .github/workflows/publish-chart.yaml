@@ -34,6 +34,13 @@ on:
         required: false
         type: string
         default: ""
+      template-set:
+        description: |
+          image 抽出の helm template に渡す --set 引数 (改行区切り)。
+          required な secret などデフォルト値だけでは render できない chart で使う。
+        required: false
+        type: string
+        default: ""
     outputs:
       result:
         description: "published / no-op / deferred のいずれか。"
@@ -86,6 +93,7 @@ jobs:
           OCI_REPO_IN: ${{ inputs.oci-repository }}
           API_VERSIONS: ${{ inputs.api-versions }}
           EXTRA_IMAGES: ${{ inputs.extra-images }}
+          TEMPLATE_SET: ${{ inputs.template-set }}
           REPOSITORY: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -188,6 +196,11 @@ jobs:
           rendered_images() {
             local args=(template "${CHART_NAME}" "${CHART_DIR}" --namespace default)
             [[ -n "${API_VERSIONS}" ]] && args+=(--api-versions "${API_VERSIONS}")
+            local set_arg
+            while IFS= read -r set_arg; do
+              [[ -z "$set_arg" ]] && continue
+              args+=(--set "$set_arg")
+            done <<< "${TEMPLATE_SET}"
             helm "${args[@]}" | yq -N -r '
               [ .spec.template.spec,
                 .spec.jobTemplate.spec.template.spec,

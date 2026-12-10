@@ -154,7 +154,7 @@ jobs:
       - name: Release Please (release-please-action)
         id: release-action
         if: inputs.release-tools-prefix == ''
-        uses: googleapis/release-please-action@v5.0.0
+        uses: googleapis/release-please-action@v5.0.2
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json

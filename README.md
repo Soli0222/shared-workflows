@@ -318,11 +318,23 @@ Git と Helm は実物で動かす (レジストリのエラーや push の失�
 ステータス関数 (`!cancelled()` など) が付いているかを静的に検査する。付いていないと
 暗黙の `success() &&` によって needs が skipped のときに job が黙って skip される。
 
-```console
-$ tests/chart-guard/extract.sh
-$ tests/chart-guard/setup.sh
-$ tests/chart-guard/cases.sh
-$ python3 tests/release-auth/cases.py
-$ python3 tests/publish-chart/cases.py
-$ python3 tests/job-conditions/cases.py
+リポジトリのルートで実行する。テストには Bash、Git、Python 3、`yq` (mikefarah/yq v4)、`jq` が必要。
+chart-guard と publish-chart のテストには Helm も必要。GitHub やレジストリの認証は不要。
+
+```sh
+bash tests/chart-guard/extract.sh && bash tests/chart-guard/setup.sh && bash tests/chart-guard/cases.sh
+python3 tests/chart-release/cases.py
+python3 tests/job-conditions/cases.py
+python3 tests/publish-chart/cases.py
+python3 tests/release-auth/cases.py
+python3 tests/release-retry/cases.py
 ```
+
+lint を実行するには Lefthook、`actionlint`（CI と同じ 1.7.12）、`shellcheck` を
+`PATH` に用意する。
+
+```sh
+lefthook run pre-commit --all-files
+```
+
+コミット時にも lint を実行するには、任意で `lefthook install` を実行する。

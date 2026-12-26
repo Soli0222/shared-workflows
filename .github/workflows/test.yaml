@@ -29,12 +29,12 @@ jobs:
       - name: Run the cases
         run: bash tests/chart-guard/cases.sh
 
-  weekly-merge:
-    name: weekly-merge cases
+  release-auth:
+    name: release authentication contracts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: python3 tests/weekly-merge/cases.py
+      - run: python3 tests/release-auth/cases.py
 
   chart-release:
     name: chart-release triage cases

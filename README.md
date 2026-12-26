@@ -29,12 +29,20 @@ GHCR package にも chart にも切り替わらない。
 | `publish-image.yaml` | multi-arch image を build して `ghcr.io` へ publish する |
 | `publish-chart.yaml` | 呼び出し元の既定ブランチ上の chart を `oci://ghcr.io/<owner>/charts` へ収束させる (調停処理) |
 | `chart-guard.yaml` | PR の chart 変更と version の上げ方が噛み合っているかを検査する |
-| `weekly-merge.yaml` | release-please の pending PR を CI 成功を条件に squash merge する |
+| `release-please.yaml` | GITHUB_TOKEN で release だけを作り、公開用の tag / sha を返す |
 | `release-image.yaml` | version-check → `publish-image` → latest タグ前進をまとめる |
 | `release-pipeline.yaml` | release-please → `release-image` → `publish-chart` のリリース DAG |
 | `release-retry.yaml` | 既存リリース版数から sha を解決して image / chart publish をやり直す |
 | `chart-release.yaml` | charts/** への push / 定期実行から appVersion-only 変化を捌いて `publish-chart` を呼ぶ |
-| `goreleaser.yaml` | タグ push / dispatch から GoReleaser でバイナリを公開する |
+| `goreleaser.yaml` | release 作成の後続 job / dispatch から GoReleaser でバイナリを公開する |
+
+## v2 への移行
+
+release PR の作成と週次マージは [repo-baseline](https://github.com/Soli0222/repo-baseline) に集約した。各リポジトリから `weekly-release.yaml` と App token の生成を削除し、release-pipeline を v2 に更新する。v1 の公開済みタグは変更しない。
+
+v2 は GITHUB_TOKEN で release と tag だけを作成する。GITHUB_TOKEN が発生させた tag push / release published は新しい workflow を起動しないため、CLI の GoReleaser と単体 Docker 公開も同じ run の `needs` で接続する。repo 内の独自 release ツールも PR を作成してはいけない。
+
+GoReleaser の `app-token` / `extra-token-repositories` は廃止した。Homebrew tap への push が必要なら、その tap に限定した SSH deploy key を `HOMEBREW_TAP_PRIVATE_KEY` で渡し、GoReleaser の `brews.repository.git` に設定する。
 
 ### `publish-image.yaml`
 
@@ -150,54 +158,11 @@ chart-guard:
   uses: Soli0222/shared-workflows/.github/workflows/chart-guard.yaml@v1.0.1
 ```
 
-### `weekly-merge.yaml`
-
-各リポジトリに分散していた週次 release-please PR 自動マージの共通化版。
-起動経路 (schedule / workflow_dispatch) と RENOVATE 系 secrets は呼び出し元側。
-
-ブランチ判定は `release-please--branches--<既定ブランチ>` または
-その `--components--<component>` 付きのものに限定する (manifest モードで
-release-type: node 等は component がブランチ名に入るため両方必要)。
-あわせて `autorelease: pending` ラベル、draft 以外、`RELEASE_APP_SLUG`
-(App token の slug) と一致する bot 作者であることを要求する。
-check が1つ以上あり、すべて SUCCESS / NEUTRAL / SKIPPED で完了していること・
-`mergeStateStatus == CLEAN` を確認してから、検証した head SHA を pin して squash merge する。
-特定の check を必須にしたいときは `required-checks` に名前を渡す (改行かカンマ区切り。
-例: `required-checks: CI required`)。列挙した check は存在し、SUCCESS である必要がある。
-マージしなかったときは理由を warning と Step Summary に残す (run は成功のまま)。
-
-呼び出し元の `weekly-release.yaml` はこれだけあればよい:
-
-```yaml
-name: Weekly Release PR Merge
-on:
-  schedule:
-    - cron: '0 22 * * 6' # Sunday 07:00 JST
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: weekly-release-${{ github.repository }}
-  cancel-in-progress: false
-
-jobs:
-  merge:
-    permissions:
-      contents: write
-      pull-requests: write
-      checks: read
-      statuses: read
-    uses: Soli0222/shared-workflows/.github/workflows/weekly-merge.yaml@v1.2.0
-    secrets: inherit
-```
-
 ### `release-pipeline.yaml`
 
 各リポジトリに分散していたリリース DAG の共通化版。
 `push: <既定ブランチ>` から起動し、release-please → image publish → chart publish を
-1 run でつなぐ。RENOVATE 系 secrets は呼び出し元から `secrets: inherit` で渡す。
+1 run でつなぐ。release PR は作らず、GITHUB_TOKEN で release だけを作る。App 鍵は不要。
 
 - `version-check-command` … publish 前の版数検証 (例: sui/hokan の `make version-check`)。
 - `advance-latest` … 安定版リリースで `ghcr.io/<repo>:latest` を進める。
@@ -228,7 +193,7 @@ jobs:
       contents: write
       pull-requests: write
       packages: write
-    uses: Soli0222/shared-workflows/.github/workflows/release-pipeline.yaml@v1.3.0
+    uses: Soli0222/shared-workflows/.github/workflows/release-pipeline.yaml@v2.0.0
     secrets: inherit
     with:
       api-versions: monitoring.coreos.com/v1 # chart で CRD を使うリポジトリだけ
@@ -309,37 +274,32 @@ jobs:
 
 ### `goreleaser.yaml`
 
-Go バイナリを GitHub Release へ公開する。`tag` input に
-`inputs.tag || github.ref_name` を渡す。`go-version` を指定しない場合は
-`go-version-file` (既定 `go.mod`) を参照する。`app-token: true` で
-GitHub App token を `APP_TOKEN` env に載せる (brews の tap push 用、
-`extra-token-repositories` で push 先リポジトリを追加スコープする)。
-secrets は `APP_ID`/`PRIVATE_KEY` を優先し、無ければ
-`RENOVATE_CLIENT_ID`/`RENOVATE_PRIVATE_KEY` にフォールバックする。
+Go バイナリを既存の公開済み GitHub Release へ公開する。`tag` input に
+release 作成 job の出力または手動指定を渡す。`go-version` を指定しない場合は
+`go-version-file` (既定 `go.mod`) を参照する。Homebrew tap 用の SSH deploy key 以外に secrets は不要。
 
 呼び出し元の `release.yaml`:
 
 ```yaml
-name: goreleaser
+name: Release
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Existing published release tag to publish binaries for'
-        required: true
-        type: string
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
+  release:
+    uses: Soli0222/shared-workflows/.github/workflows/release-please.yaml@v2.0.0
   goreleaser:
-    uses: Soli0222/shared-workflows/.github/workflows/goreleaser.yaml@v1.3.0
-    secrets: inherit
+    needs: release
+    if: needs.release.outputs.release-created == 'true'
+    uses: Soli0222/shared-workflows/.github/workflows/goreleaser.yaml@v2.0.0
     with:
-      tag: ${{ inputs.tag || github.ref_name }}
+      tag: ${{ needs.release.outputs.tag }}
 ```
 
 ## テスト
@@ -349,8 +309,8 @@ jobs:
 テストは workflow YAML から実行スクリプトを抜き出して動かすので、
 **CI が実際に流すコードそのもの**を検証する。
 
-`weekly-merge` の候補選択と CI gate も `tests/weekly-merge/cases.py` で
-workflow から抜き出したスクリプトを stub した `gh` で実走させて検証する。
+週次マージのテストは repo-baseline に移した。`tests/release-auth/cases.py` は
+v2 が App 鍵に依存せず、release だけを作り、明示したタグを公開する契約を検査する。
 `publish-chart` の調停も同様に `tests/publish-chart/cases.py` で、OCI だけを stub して
 Git と Helm は実物で動かす (レジストリのエラーや push の失敗で止まることも確認する)。
 
@@ -362,7 +322,7 @@ Git と Helm は実物で動かす (レジストリのエラーや push の失�
 $ tests/chart-guard/extract.sh
 $ tests/chart-guard/setup.sh
 $ tests/chart-guard/cases.sh
-$ python3 tests/weekly-merge/cases.py
+$ python3 tests/release-auth/cases.py
 $ python3 tests/publish-chart/cases.py
 $ python3 tests/job-conditions/cases.py
 ```

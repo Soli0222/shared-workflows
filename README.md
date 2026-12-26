@@ -167,7 +167,7 @@ chart-guard:
 - `version-check-command` … publish 前の版数検証 (例: sui/hokan の `make version-check`)。
 - `advance-latest` … 安定版リリースで `ghcr.io/<repo>:latest` を進める。
 - `platforms` / `image-name` / `context` / `dockerfile` … `publish-image` に転送。
-- `chart-name` / `chart-dir` / `oci-repository` / `api-versions` / `extra-images` / `template-set` … `publish-chart` に転送。
+- `chart-name` / `chart-name-from-repository` / `chart-dir` / `oci-repository` / `api-versions` / `extra-images` / `template-set` … `publish-chart` に転送。`chart-name-from-repository: true` は、空の `chart-name` を template 側と同じ lower-case slug に正規化する。
 - `release-tools-prefix` + `node-version` … release-please 前に `npm ci` する
   リポジトリ (psr-node 系) 用。
 

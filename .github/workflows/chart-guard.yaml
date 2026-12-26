@@ -15,6 +15,11 @@ on:
         required: false
         type: string
         default: ""
+      chart-name-from-repository:
+        description: chart-name が空なら、呼び出し元 repository 名を chart 用 slug に正規化する。
+        required: false
+        type: boolean
+        default: false
       chart-dir:
         description: chart ディレクトリ。既定は charts/<chart-name>。
         required: false
@@ -37,13 +42,23 @@ jobs:
       - name: Classify the chart diff
         env:
           CHART_NAME_IN: ${{ inputs.chart-name }}
+          CHART_NAME_FROM_REPOSITORY: ${{ inputs.chart-name-from-repository }}
           CHART_DIR_IN: ${{ inputs.chart-dir }}
           REPOSITORY: ${{ github.repository }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
 
-          CHART_NAME="${CHART_NAME_IN:-${REPOSITORY#*/}}"
+          if [[ -n "${CHART_NAME_IN}" ]]; then
+            CHART_NAME="${CHART_NAME_IN}"
+          elif [[ "${CHART_NAME_FROM_REPOSITORY}" == "true" ]]; then
+            repository_name="${REPOSITORY#*/}"
+            CHART_NAME="$(python3 -c 'import re,sys; print(re.sub(r"[^a-z0-9-]+", "-", sys.argv[1].lower()).strip("-")[:63].rstrip("-"))' "${repository_name}")"
+            [[ -n "${CHART_NAME}" ]] \
+              || { echo "::error::repository name does not normalize to a valid chart name"; exit 1; }
+          else
+            CHART_NAME="${REPOSITORY#*/}"
+          fi
           CHART_DIR="${CHART_DIR_IN:-charts/${CHART_NAME}}"
 
           base=$(git merge-base "${BASE_SHA}" HEAD)

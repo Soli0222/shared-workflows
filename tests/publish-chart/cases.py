@@ -3,6 +3,7 @@
 Only OCI transport is stubbed; Git, Helm packaging/rendering, version bumping and
 commit-back run for real, without registry credentials or network access.
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,6 +13,7 @@ import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / '.github/workflows'
 
 # The stub answers like ghcr.io:
 # - tags/list: CURL_TAGS_CODE (default 200) with the tags in CURL_TAGS (comma separated)
@@ -53,13 +55,34 @@ esac
 
 
 def script():
-    workflow = (ROOT / '.github/workflows/publish-chart.yaml').read_text()
+    workflow = (WORKFLOWS / 'publish-chart.yaml').read_text()
     return textwrap.dedent(workflow.split('      - name: Reconcile\n', 1)[1].split('        run: |\n', 1)[1])
 
 
+class ChartBumpInputTest(unittest.TestCase):
+    def test_chart_bump_via_pr_is_optional_and_forwarded(self):
+        for name in ['publish-chart', 'chart-release', 'release-pipeline', 'release-retry']:
+            with self.subTest(workflow=name):
+                workflow = json.loads(subprocess.check_output(
+                    ['yq', '-o=json', '.', str(WORKFLOWS / f'{name}.yaml')], text=True))
+                definition = workflow['on']['workflow_call']['inputs']['chart-bump-via-pr']
+                self.assertEqual(definition['type'], 'boolean')
+                self.assertIs(definition['required'], False)
+                self.assertIs(definition['default'], False)
+                expression = '${{ inputs.chart-bump-via-pr }}'
+                if name == 'publish-chart':
+                    step = next(s for s in workflow['jobs']['reconcile']['steps'] if s.get('id') == 'reconcile')
+                    self.assertEqual(step['env']['CHART_BUMP_VIA_PR'], expression)
+                else:
+                    job = workflow['jobs']['publish-chart']
+                    self.assertEqual(job['uses'], './.github/workflows/publish-chart.yaml')
+                    self.assertEqual(job['with']['chart-bump-via-pr'], expression)
+
+
 class ReconcileTest(unittest.TestCase):
-    def reconcile(self, branch='main', required_value=False, reject_push=False, **env_overrides):
-        """Publish sample-0.1.0 (appVersion 1.0.0) as a fixture, change appVersion to 1.0.1 in Git and reconcile."""
+    def reconcile(self, branch='main', required_value=False, reject_push=False, git_version='0.1.0',
+                  change_template=False, **env_overrides):
+        """Use sample-0.1.0 (appVersion 1.0.0) as the OCI fixture and reconcile Git at appVersion 1.0.1."""
         root = self.root
 
         def run(*args, cwd=root, **kwargs):
@@ -83,14 +106,18 @@ class ReconcileTest(unittest.TestCase):
         pod += 'spec:\n  containers:\n    - name: sample\n      image: "example/sample:{{ .Chart.AppVersion }}"\n'
         (chart / 'templates/pod.yaml').write_text(pod)
         run('helm', 'package', str(chart), '--destination', str(root))
-        (chart / 'Chart.yaml').write_text((chart / 'Chart.yaml').read_text().replace('1.0.0', '1.0.1'))
+        (chart / 'Chart.yaml').write_text(
+            f'apiVersion: v2\nname: sample\nversion: {git_version}\nappVersion: "1.0.1"\n')
+        if change_template:
+            (chart / 'templates/pod.yaml').write_text(pod.replace('name: sample\n', 'name: changed\n', 1))
         run('git', 'add', '.', cwd=work)
         run('git', 'commit', '-m', 'fix: update application', cwd=work)
+        self.base_sha = run('git', 'rev-parse', 'HEAD', cwd=work).strip()
         run('git', 'push', 'origin', branch, cwd=work)
         if reject_push:
             # Stands in for a ruleset that rejects direct pushes to the default branch.
             hook = root / 'remote.git/hooks/pre-receive'
-            hook.write_text('#!/bin/bash\necho "push declined due to repository rule violations" >&2\nexit 1\n')
+            hook.write_text('#!/bin/bash\ntouch push-attempted\necho "push declined due to repository rule violations" >&2\nexit 1\n')
             hook.chmod(0o755)
 
         bin_dir = root / 'bin'
@@ -104,7 +131,7 @@ class ReconcileTest(unittest.TestCase):
         fixture_script = script().replace('/tmp/chart-compare', str(root / 'compare')).replace('/tmp/dist', str(root / 'dist'))
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
                    DEFAULT_BRANCH=branch, CHART_NAME_IN='', CHART_NAME_FROM_REPOSITORY='false',
-                   CHART_DIR_IN='', OCI_REPO_IN='',
+                   CHART_DIR_IN='', CHART_BUMP_VIA_PR='false', OCI_REPO_IN='',
                    API_VERSIONS='', EXTRA_IMAGES='', TEMPLATE_SET='', REPOSITORY='owner/sample', OWNER='owner',
                    ACTOR='test', GITHUB_TOKEN='test', GITHUB_OUTPUT=str(root / 'outputs'),
                    REAL_HELM=shutil.which('helm'), FIXTURE_CHART=str(root / 'sample-0.1.0.tgz'),
@@ -145,6 +172,43 @@ class ReconcileTest(unittest.TestCase):
         self.assertIn('result=published', outputs, proc.stdout)
         self.assertIn('sample-0.1.0.tgz', pushed)
         self.assertIn('version: 0.1.0', remote_chart)
+
+    def test_pr_mode_defers_app_version_only_bump_on_protected_branch(self):
+        for branch in ['main', 'master']:
+            with self.subTest(branch=branch):
+                self.tearDown()
+                self.setUp()
+                proc, outputs, pushed, remote_chart = self.reconcile(
+                    branch, reject_push=True, CHART_BUMP_VIA_PR='true', HELM_TEMPLATE_FAIL='1')
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(outputs, 'result=deferred\nversion=\n')
+                self.assertIn('awaiting a centrally created chart version PR', proc.stdout)
+                self.assertNotIn('verifying the images', proc.stdout)
+                self.assertEqual(pushed, '')
+                self.assertIn('version: 0.1.0', remote_chart)
+                self.assertFalse((self.root / 'remote.git/push-attempted').exists())
+                for repo, ref in [('work', 'HEAD'), ('remote.git', f'refs/heads/{branch}')]:
+                    sha = subprocess.check_output(
+                        ['git', 'rev-parse', ref], cwd=self.root / repo, text=True)
+                    self.assertEqual(sha.strip(), self.base_sha)
+                status = subprocess.check_output(
+                    ['git', 'status', '--porcelain'], cwd=self.root / 'work', text=True)
+                self.assertEqual(status, '')
+
+    def test_pr_mode_publishes_new_version_after_pr_merge(self):
+        proc, outputs, pushed, remote_chart = self.reconcile(
+            git_version='0.1.1', reject_push=True, CHART_BUMP_VIA_PR='true', CURL_MANIFEST_CODE='404')
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(outputs, 'result=published\nversion=0.1.1\n')
+        self.assertIn('sample-0.1.1.tgz', pushed)
+        self.assertIn('version: 0.1.1', remote_chart)
+
+    def test_pr_mode_rejects_substantive_changes_to_an_existing_version(self):
+        proc, outputs, pushed, _ = self.reconcile(change_template=True, CHART_BUMP_VIA_PR='true')
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn('already published with different contents', proc.stdout)
+        self.assertEqual(outputs, '')
+        self.assertEqual(pushed, '')
 
     def test_first_publish_of_a_new_package(self):
         # ghcr.io answers 403 (not 404) for a package that does not exist yet.

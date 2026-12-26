@@ -93,7 +93,7 @@ run が欠落しても次回が拾う。
 | 1 | OCI の最大 version が Git の version より新しい | **fail** (out-of-band publish か commit back の欠落) |
 | 2 | Git の version が OCI に無い | Git の version を**そのまま** publish |
 | 3 | OCI にあり、内容が一致 | no-op |
-| 4 | OCI にあり、差分が `appVersion` **だけ** | 次の patch を採番 → commit → publish |
+| 4 | OCI にあり、差分が `appVersion` **だけ** | 既定: 次の patch を採番 → commit → publish。`chart-bump-via-pr: true`: 中央の version PR を待つ (`deferred`) |
 | 5 | OCI にあり、それ以外の内容が異なる | **fail** (`chart-guard` の抜けを検知する backstop) |
 
 「OCI の最大 version > Git の version」と「Git の version が OCI に無い」は同時に
@@ -113,6 +113,32 @@ image が無かった場合は **deferred success** で終える。GitHub Action
 `::warning::` を出して `exit 0` し、job output に `result=deferred` を返す。
 **有限時間の待機はしない** — release A の chart job が B の image を待っている間、
 B 自身の chart job は同じ concurrency group で後ろに詰まるため。
+
+#### PR が必須の既定ブランチでの採番
+
+`chart-bump-via-pr` は省略可能な boolean で、既定値は `false` (従来どおり直接 commit back)。
+`true` にすると、公開済みの同じ version との差分が `appVersion` だけで patch 採番が必要な場合に限り、
+image の存在確認より前に `result=deferred` と空の `version` を返す。
+この場合、workflow は採番、commit、push、chart の publish を行わず、中央で作成される chart version PR をログで案内する。
+`deferred` は image 待ちと version PR 待ちの両方を表し、出力の種類 (`published` / `no-op` / `deferred`) は変わらない。
+それ以外の内容差分は引き続き失敗し、Git 上の version が OCI に無ければ通常どおり image を確認してその version を公開する。
+
+version PR の作成は [repo-baseline](https://github.com/Soli0222/repo-baseline) 側に集約し、
+中央の GitHub App が通常の PR として作成する。各アプリに App 鍵や token を配布しない。
+PR は通常の必須チェックを経てマージし、その後の `charts/**` push や定期 reconcile で新しい version を公開する。
+
+移行時は、中央の version PR 作成経路が利用できることを確認し、この input を含む**新しい公開タグ**に
+各アプリの `uses:` を固定してから、利用している chart 公開経路すべて
+(`publish-chart` の直接呼び出し、`chart-release`、`release-pipeline`、`release-retry` の該当するもの) の `with:` に
+次を追加する。既存タグは移動せず、旧タグにはこの input を渡さない。
+この切り替えで reusable workflow の既存の `permissions` 契約は変わらない。
+
+```yaml
+with:
+  chart-bump-via-pr: true
+```
+
+#### 直接 commit back (既定)
 
 commit back が non-fast-forward で拒否されたら、`git pull --rebase` して**そのまま続行しない**。
 rebase で appVersion や chart の内容が変わると、それ以前に行った image 検証と OCI 比較が
@@ -167,7 +193,7 @@ chart-guard:
 - `version-check-command` … publish 前の版数検証 (例: sui/hokan の `make version-check`)。
 - `advance-latest` … 安定版リリースで `ghcr.io/<repo>:latest` を進める。
 - `platforms` / `image-name` / `context` / `dockerfile` … `publish-image` に転送。
-- `chart-name` / `chart-name-from-repository` / `chart-dir` / `oci-repository` / `api-versions` / `extra-images` / `template-set` … `publish-chart` に転送。`chart-name-from-repository: true` は、空の `chart-name` を template 側と同じ lower-case slug に正規化する。
+- `chart-name` / `chart-name-from-repository` / `chart-dir` / `chart-bump-via-pr` / `oci-repository` / `api-versions` / `extra-images` / `template-set` … `publish-chart` に転送。`chart-name-from-repository: true` は、空の `chart-name` を template 側と同じ lower-case slug に正規化する。
 - `release-tools-prefix` + `node-version` … release-please 前に `npm ci` する
   リポジトリ (psr-node 系) 用。
 
@@ -209,6 +235,7 @@ jobs:
 
 既存リリースに対して image / chart publish だけをやり直す。
 tag → sha の解決は workflow 内の vendored script が行う。
+`chart-bump-via-pr` は `publish-chart` にそのまま転送する。
 
 呼び出し元の `release-retry.yaml`:
 
@@ -245,6 +272,7 @@ jobs:
 appVersion-only push を捌く triage をまとめたもの。triage は vendored bash で、
 per-repo の Python 実装と同じ判定 (Chart.yaml 1 ファイル・appVersion 行のみの
 変更は DAG 側に任せる)。
+`chart-bump-via-pr` は triage 後の `publish-chart` にそのまま転送する。
 
 呼び出し元の `chart-release.yaml`:
 
@@ -312,7 +340,8 @@ jobs:
 週次マージのテストは repo-baseline に移した。`tests/release-auth/cases.py` は
 v2 が App 鍵に依存せず、release だけを作り、明示したタグを公開する契約を検査する。
 `publish-chart` の調停も同様に `tests/publish-chart/cases.py` で、OCI だけを stub して
-Git と Helm は実物で動かす (レジストリのエラーや push の失敗で止まることも確認する)。
+Git と Helm は実物で動かす (レジストリのエラー、push の失敗、保護ブランチでの PR 待ち、
+新しい version の公開を確認する)。各 workflow の `chart-bump-via-pr` の入力・転送契約も検査する。
 
 `tests/job-conditions/cases.py` は、`needs.<job>.result == 'skipped'` を見る job の `if` に
 ステータス関数 (`!cancelled()` など) が付いているかを静的に検査する。付いていないと

@@ -281,6 +281,7 @@ jobs:
           reconcile() {
             git fetch --quiet origin "$DEFAULT_BRANCH" || die "failed to fetch ${DEFAULT_BRANCH}"
             git checkout --quiet FETCH_HEAD || die "failed to check out ${DEFAULT_BRANCH}"
+            base_sha=$(git rev-parse HEAD)
             echo "reconciling at $(git rev-parse --short HEAD)"
 
             local git_version
@@ -355,6 +356,12 @@ jobs:
               # appVersion や chart の内容が変わると、それ以前に行った image 検証と
               # OCI 比較が無効になる。最初から判定をやり直す。
               if ! git push --quiet origin "HEAD:refs/heads/$DEFAULT_BRANCH"; then
+                # Ruleset などによる拒否は再試行しても通らないので、分岐が動いた場合だけやり直す。
+                remote_sha=$(git ls-remote origin "refs/heads/$DEFAULT_BRANCH" | cut -f1) \
+                  || die "push was rejected and ${DEFAULT_BRANCH} could not be re-read"
+                if [[ "$remote_sha" == "$base_sha" ]]; then
+                  die "push to ${DEFAULT_BRANCH} was rejected although the branch has not moved (a ruleset or branch protection may block the commit back)"
+                fi
                 echo "push was rejected (default branch moved); restarting the reconciliation"
                 return 3
               fi

@@ -2,15 +2,20 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 R="$HERE/run.sh"
-C=charts/testchart
+C=charts/my-app
 fails=0
 
 t() { bash "$R" "$@" || fails=$((fails + 1)); }
-export CHART_NAME_IN CHART_DIR_IN
+export CHART_NAME_IN CHART_DIR_IN CHART_NAME_FROM_REPOSITORY REPOSITORY
 
 # 経路 A: appVersion だけ / version 不変 -> pass
 t "A: appVersion only, version unchanged" pass -- \
   bash -c "yq -i '.appVersion = \"1.0.0\"' $C/Chart.yaml"
+
+# Template repositories normalize mixed-case repository names to their chart slug.
+CHART_NAME_FROM_REPOSITORY=true REPOSITORY=Soli0222/My-App \
+t "repository name selects normalized chart" fail -- \
+  bash -c "printf '  # comment\n' >> $C/templates/deployment.yaml"
 
 # appVersion + patch は経路 B 扱い (contract 4: patch = イメージが変わっただけ) -> pass
 t "A: appVersion + patch" pass -- \

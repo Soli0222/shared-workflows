@@ -98,7 +98,8 @@ class ReconcileTest(unittest.TestCase):
         # Keep the workflow's fixed temporary paths isolated in this fixture.
         fixture_script = script().replace('/tmp/chart-compare', str(root / 'compare')).replace('/tmp/dist', str(root / 'dist'))
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
-                   DEFAULT_BRANCH=branch, CHART_NAME_IN='', CHART_DIR_IN='', OCI_REPO_IN='',
+                   DEFAULT_BRANCH=branch, CHART_NAME_IN='', CHART_NAME_FROM_REPOSITORY='false',
+                   CHART_DIR_IN='', OCI_REPO_IN='',
                    API_VERSIONS='', EXTRA_IMAGES='', TEMPLATE_SET='', REPOSITORY='owner/sample', OWNER='owner',
                    ACTOR='test', GITHUB_TOKEN='test', GITHUB_OUTPUT=str(root / 'outputs'),
                    REAL_HELM=shutil.which('helm'), FIXTURE_CHART=str(root / 'sample-0.1.0.tgz'),
@@ -146,6 +147,25 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertIn('result=published', outputs, proc.stdout)
         self.assertIn('sample-0.1.0.tgz', pushed)
+
+    def test_chart_name_can_be_normalized_from_repository(self):
+        proc, outputs, pushed, _ = self.reconcile(
+            CHART_NAME_FROM_REPOSITORY='true', REPOSITORY='owner/Sample'
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn('chart=sample dir=charts/sample', proc.stdout)
+        self.assertIn('result=published', outputs, proc.stdout)
+        self.assertIn('sample-0.1.1.tgz', pushed)
+
+    def test_explicit_chart_name_takes_precedence(self):
+        proc, outputs, pushed, _ = self.reconcile(
+            CHART_NAME_IN='sample', CHART_NAME_FROM_REPOSITORY='true',
+            REPOSITORY='owner/different-name'
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn('chart=sample dir=charts/sample', proc.stdout)
+        self.assertIn('result=published', outputs, proc.stdout)
+        self.assertIn('sample-0.1.1.tgz', pushed)
 
     def test_manifest_lookup_error_does_not_publish(self):
         # A registry error must not be taken as "not published", or an existing version is overwritten.

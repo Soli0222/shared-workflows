@@ -4,20 +4,20 @@ set -euo pipefail
 
 REPO="$(dirname "$0")/repo"
 rm -rf "$REPO"
-mkdir -p "$REPO/charts/testchart/templates"
+mkdir -p "$REPO/charts/my-app/templates"
 cd "$REPO"
 git init -q -b main
 
-cat > charts/testchart/Chart.yaml <<'EOF'
+cat > charts/my-app/Chart.yaml <<'EOF'
 apiVersion: v2
-name: testchart
+name: my-app
 description: guard test
 type: application
 version: 1.2.3
 appVersion: "0.9.0"
 EOF
 
-cat > charts/testchart/values.yaml <<'EOF'
+cat > charts/my-app/values.yaml <<'EOF'
 image:
   repository: ghcr.io/example/app
   tag: "0.9.0"
@@ -28,7 +28,7 @@ valkey:
 replicaCount: 1
 EOF
 
-cat > charts/testchart/templates/deployment.yaml <<'EOF'
+cat > charts/my-app/templates/deployment.yaml <<'EOF'
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -48,11 +48,11 @@ spec:
         image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
 EOF
 
-cat > charts/testchart/README.md <<'EOF'
-# testchart
+cat > charts/my-app/README.md <<'EOF'
+# my-app
 EOF
 
-cat > charts/testchart/.helmignore <<'EOF'
+cat > charts/my-app/.helmignore <<'EOF'
 README.md
 .helmignore
 EOF

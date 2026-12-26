@@ -22,6 +22,11 @@ on:
         required: false
         type: string
         default: ""
+      chart-bump-via-pr:
+        description: appVersion だけの変更で patch 採番が必要なら、直接 push せず中央の version PR を待つ。
+        required: false
+        type: boolean
+        default: false
       oci-repository:
         description: "publish 先の OCI リポジトリ。既定は oci://ghcr.io/<owner>/charts。"
         required: false
@@ -48,7 +53,7 @@ on:
         default: ""
     outputs:
       result:
-        description: "published / no-op / deferred のいずれか。"
+        description: "published / no-op / deferred (image または中央の version PR 待ち) のいずれか。"
         value: ${{ jobs.reconcile.outputs.result }}
       version:
         description: publish した chart の version (publish しなかった場合は空)。
@@ -96,6 +101,7 @@ jobs:
           CHART_NAME_IN: ${{ inputs.chart-name }}
           CHART_NAME_FROM_REPOSITORY: ${{ inputs.chart-name-from-repository }}
           CHART_DIR_IN: ${{ inputs.chart-dir }}
+          CHART_BUMP_VIA_PR: ${{ inputs.chart-bump-via-pr }}
           OCI_REPO_IN: ${{ inputs.oci-repository }}
           API_VERSIONS: ${{ inputs.api-versions }}
           EXTRA_IMAGES: ${{ inputs.extra-images }}
@@ -272,7 +278,7 @@ jobs:
           # | 1  | OCI の最大 version が Git より新しい    | fail                    |
           # | 2  | Git の version が OCI に無い            | Git の version で publish |
           # | 3  | OCI にあり、内容が一致                  | no-op                   |
-          # | 4  | OCI にあり、差分が appVersion だけ      | 次の patch → commit → publish |
+          # | 4  | OCI にあり、差分が appVersion だけ      | 次の patch → commit → publish、または中央の version PR 待ち |
           # | 5  | OCI にあり、それ以外が異なる            | fail                    |
           #
           # reconcile は戻り値 3 (やり直し) を受け取るために set +e で呼ぶので、
@@ -321,6 +327,11 @@ jobs:
                 && diff <(yq -r 'del(.appVersion)' "$a/Chart.yaml") \
                         <(yq -r 'del(.appVersion)' "$b/Chart.yaml") >/dev/null 2>&1; then
                 # 4
+                if [[ "${CHART_BUMP_VIA_PR}" == "true" ]]; then
+                  echo "::notice::chart version bump deferred: awaiting a centrally created chart version PR"
+                  result=deferred
+                  return 0
+                fi
                 action=bump
                 publish_version=$(next_patch "$git_version")
               else

@@ -57,6 +57,11 @@ on:
         required: false
         type: string
         default: ""
+      chart-bump-via-pr:
+        description: appVersion だけの変更で patch 採番が必要なら、直接 push せず中央の version PR を待つ。
+        required: false
+        type: boolean
+        default: false
       oci-repository:
         description: "publish 先の OCI リポジトリ。既定は oci://ghcr.io/<owner>/charts。"
         required: false
@@ -143,6 +148,7 @@ jobs:
       chart-name: ${{ inputs.chart-name }}
       chart-name-from-repository: ${{ inputs.chart-name-from-repository }}
       chart-dir: ${{ inputs.chart-dir }}
+      chart-bump-via-pr: ${{ inputs.chart-bump-via-pr }}
       oci-repository: ${{ inputs.oci-repository }}
       api-versions: ${{ inputs.api-versions }}
       extra-images: ${{ inputs.extra-images }}

@@ -138,17 +138,6 @@ jobs:
         if: inputs.release-tools-prefix != ''
         run: npm ci --ignore-scripts --prefix "${{ inputs.release-tools-prefix }}"
 
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@v3.4.0
-        with:
-          repositories: ${{ github.event.repository.name }}
-          client-id: ${{ secrets.RENOVATE_CLIENT_ID }}
-          private-key: ${{ secrets.RENOVATE_PRIVATE_KEY }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-
       # release-tools-prefix があれば repo 内ツール (psr-node fork など、
       # upstream action が知らない strategy を実装する) で実行する。
       - name: Release Please (release-please-action)
@@ -158,13 +147,14 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          token: ${{ steps.app-token.outputs.token }}
+          token: ${{ github.token }}
+          skip-github-pull-request: true
 
       - name: Release Please (repo release tools)
         id: release-custom
         if: inputs.release-tools-prefix != ''
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         run: npm run release --prefix "${{ inputs.release-tools-prefix }}"
 
       - name: Collect release outputs

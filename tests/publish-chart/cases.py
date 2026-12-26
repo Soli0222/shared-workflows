@@ -58,7 +58,7 @@ def script():
 
 
 class ReconcileTest(unittest.TestCase):
-    def reconcile(self, branch='main', required_value=False, **env_overrides):
+    def reconcile(self, branch='main', required_value=False, reject_push=False, **env_overrides):
         """Publish sample-0.1.0 (appVersion 1.0.0) as a fixture, change appVersion to 1.0.1 in Git and reconcile."""
         root = self.root
 
@@ -87,6 +87,11 @@ class ReconcileTest(unittest.TestCase):
         run('git', 'add', '.', cwd=work)
         run('git', 'commit', '-m', 'fix: update application', cwd=work)
         run('git', 'push', 'origin', branch, cwd=work)
+        if reject_push:
+            # Stands in for a ruleset that rejects direct pushes to the default branch.
+            hook = root / 'remote.git/hooks/pre-receive'
+            hook.write_text('#!/bin/bash\necho "push declined due to repository rule violations" >&2\nexit 1\n')
+            hook.chmod(0o755)
 
         bin_dir = root / 'bin'
         bin_dir.mkdir()
@@ -189,6 +194,16 @@ class ReconcileTest(unittest.TestCase):
         proc, outputs, _, _ = self.reconcile(HELM_PUSH_FAIL='1')
         self.assertNotEqual(proc.returncode, 0, proc.stdout)
         self.assertNotIn('result=published', outputs)
+
+    def test_rejected_push_without_branch_move_fails_at_once(self):
+        proc, outputs, pushed, remote_chart = self.reconcile(reject_push=True)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn('rejected although the branch has not moved', proc.stdout)
+        self.assertNotIn('reconcile attempt 2', proc.stdout)
+        self.assertNotIn('kept moving', proc.stdout)
+        self.assertNotIn('result=published', outputs)
+        self.assertEqual(pushed, '')
+        self.assertIn('version: 0.1.0', remote_chart)
 
     def test_render_failure_does_not_skip_the_image_check(self):
         proc, outputs, pushed, remote_chart = self.reconcile(HELM_TEMPLATE_FAIL='1')

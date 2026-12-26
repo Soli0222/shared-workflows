@@ -1,0 +1,13 @@
+pre-commit:
+  commands:
+    actionlint:
+      glob: ".github/workflows/*.{yml,yaml}"
+      # Keep these metadata exceptions in sync with .github/workflows/test.yaml.
+      run: >-
+        actionlint
+        -ignore 'unexpected key "queue" for "concurrency" section'
+        -ignore 'actions/create-github-app-token'
+    shellcheck:
+      glob: "**/*.sh"
+      # Existing diagnostics in the chart-guard fixture runner.
+      run: shellcheck --exclude=SC2001,SC2164 {staged_files}

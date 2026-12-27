@@ -1,35 +1,18 @@
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: [
-    'config:recommended',
+    'github>Soli0222/repo-baseline',
   ],
-  pinDigests: false,
-  timezone: 'Asia/Tokyo',
   reviewers: [
     'Soli0222',
   ],
-  assignees: [
-    'Soli0222',
-  ],
-  semanticCommits: 'enabled',
-  prCreation: 'immediate',
-  rebaseWhen: 'auto',
-  dependencyDashboard: true,
-  vulnerabilityAlerts: {
-    enabled: true,
-    labels: [
-      'security',
-    ],
-  },
   packageRules: [
     {
       matchManagers: [
         'github-actions',
       ],
       commitMessageTopic: 'GitHub Action {{depName}}',
-      // 9リポジトリのリリースパイプラインの実体なので、action の更新は
-      // ケーステストが通っていても自動ではマージしない。
-      automerge: false,
+      // action 更新の automerge 方針（非 major 自動 / major 手動）は baseline preset に委ねる。
     },
   ],
   customManagers: [

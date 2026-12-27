@@ -197,6 +197,11 @@ chart-guard:
 - `release-tools-prefix` + `node-version` … release-please 前に `npm ci` する
   リポジトリ (psr-node 系) 用。
 
+`version-check-command` はシェルコードとして実行され、`release-tools-prefix` は
+リリース用コードの実行場所を指定する。両方とも呼び出し元 workflow 定義のレビュー済み
+リテラルだけを渡すこと。PR タイトル・ブランチ名などの `github.event.*` や
+手動実行時に入力される値を接続しないこと（直接呼び出しやリトライでも同じ）。
+
 呼び出し元の `release.yaml` はこれだけあればよい:
 
 ```yaml

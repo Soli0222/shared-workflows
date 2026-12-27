@@ -65,6 +65,8 @@ jobs:
   triage:
     name: Triage the push
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       run: ${{ steps.triage.outputs.run }}
     steps:
@@ -140,6 +142,8 @@ jobs:
     needs: publish-chart
     if: needs.publish-chart.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - env:
           RESULT: ${{ needs.publish-chart.outputs.result }}

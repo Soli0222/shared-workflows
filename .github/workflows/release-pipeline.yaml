@@ -146,7 +146,9 @@ jobs:
 
       - name: Install release tools
         if: inputs.release-tools-prefix != ''
-        run: npm ci --ignore-scripts --prefix "${{ inputs.release-tools-prefix }}"
+        env:
+          RELEASE_TOOLS_PREFIX: ${{ inputs.release-tools-prefix }}
+        run: npm ci --ignore-scripts --prefix "$RELEASE_TOOLS_PREFIX"
 
       # release-tools-prefix があれば repo 内ツール (psr-node fork など、
       # upstream action が知らない strategy を実装する) で実行する。
@@ -165,7 +167,8 @@ jobs:
         if: inputs.release-tools-prefix != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: npm run release --prefix "${{ inputs.release-tools-prefix }}"
+          RELEASE_TOOLS_PREFIX: ${{ inputs.release-tools-prefix }}
+        run: npm run release --prefix "$RELEASE_TOOLS_PREFIX"
 
       - name: Collect release outputs
         id: release

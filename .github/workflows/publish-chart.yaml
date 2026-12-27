@@ -63,6 +63,10 @@ on:
 # release の順序は保証しない (待機を開始した順に処理される)。既定の `single` は
 # pending を1件しか保持せず破棄するため `max` を使う。古い run は最新の Git と
 # OCI を取り直して no-op に収束する。
+permissions:
+  contents: write
+  packages: write
+
 concurrency:
   group: release-${{ github.repository }}
   queue: max
@@ -86,14 +90,18 @@ jobs:
 
       - name: Set up Helm
         uses: azure/setup-helm@v5.1.0
+        with:
+          version: v4.3.3
+          checksum-policy: required
 
       - name: Log in to the ghcr.io registry
         env:
+          ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          echo "${GITHUB_TOKEN}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
-          echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          printf '%s\n' "$GITHUB_TOKEN" | helm registry login ghcr.io -u "$ACTOR" --password-stdin
+          printf '%s\n' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
       - name: Reconcile
         id: reconcile

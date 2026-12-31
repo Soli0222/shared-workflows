@@ -3,18 +3,6 @@
   extends: [
     'github>Soli0222/repo-baseline',
   ],
-  reviewers: [
-    'Soli0222',
-  ],
-  packageRules: [
-    {
-      matchManagers: [
-        'github-actions',
-      ],
-      commitMessageTopic: 'GitHub Action {{depName}}',
-      // action 更新の automerge 方針（非 major 自動 / major 手動）は baseline preset に委ねる。
-    },
-  ],
   customManagers: [
     {
       customType: 'regex',
